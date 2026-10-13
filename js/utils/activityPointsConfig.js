@@ -311,11 +311,53 @@ export function getDefaultActivityPoints() {
     };
 }
 
+export function normalizeApEntries(raw) {
+    let list = [];
+    if (Array.isArray(raw)) {
+        list = raw.filter(e => e && typeof e === 'object' && !Array.isArray(e));
+    } else if (raw && typeof raw === 'object') {
+        list = Object.values(raw).filter(e => e && typeof e === 'object' && !Array.isArray(e));
+    }
+    const byId = new Map();
+    const anonymous = [];
+    list.forEach(e => {
+        if (e.id) {
+            const prev = byId.get(e.id);
+            if (!prev || String(e.updatedAt || e.submittedAt || '') >= String(prev.updatedAt || prev.submittedAt || '')) {
+                byId.set(e.id, e);
+            }
+        } else {
+            anonymous.push(e);
+        }
+    });
+    return [...byId.values(), ...anonymous];
+}
+
+export function toApEntriesMap(entries) {
+    const map = {};
+    normalizeApEntries(entries).forEach((e, idx) => {
+        if (!e || typeof e !== 'object') return;
+        const id = e.id || `ap_recovered_${idx}`;
+        map[id] = e.id ? e : { ...e, id };
+    });
+    return map;
+}
+
+export function activityPointsWritePayload(store) {
+    return {
+        isLateralEntry: Boolean(store?.isLateralEntry),
+        entries: toApEntriesMap(store?.entries)
+    };
+}
+
 export function ensureActivityPoints(data) {
-    if (!data.activityPoints || typeof data.activityPoints !== 'object') {
+    if (!data || typeof data !== 'object') {
+        return getDefaultActivityPoints();
+    }
+    if (!data.activityPoints || typeof data.activityPoints !== 'object' || Array.isArray(data.activityPoints)) {
         data.activityPoints = getDefaultActivityPoints();
     }
-    if (!Array.isArray(data.activityPoints.entries)) data.activityPoints.entries = [];
+    data.activityPoints.entries = normalizeApEntries(data.activityPoints.entries);
     if (typeof data.activityPoints.isLateralEntry !== 'boolean') {
         data.activityPoints.isLateralEntry = Boolean(data.activityPoints.isLateralEntry);
     }
@@ -326,8 +368,14 @@ export function requiredActivityPoints(store) {
     return store?.isLateralEntry ? AP_REQUIRED_LATERAL : AP_REQUIRED_REGULAR;
 }
 
-export function normalizeApStatus(status) {
-    return status || 'draft';
+export function normalizeApStatus(status, entry) {
+    if (status) return status;
+    if (entry?.submittedAt) return 'submitted';
+    return 'draft';
+}
+
+export function entryApStatus(entry) {
+    return normalizeApStatus(entry?.status, entry);
 }
 
 export function apStatusLabel(status) {
@@ -344,6 +392,10 @@ export function apStatusLabel(status) {
 export function isApEditable(status) {
     const s = normalizeApStatus(status);
     return s === 'draft' || s === 'rejected' || s === 'needs_revision';
+}
+
+export function isApRemovable(status) {
+    return normalizeApStatus(status) !== 'approved';
 }
 
 export function computeEntryPoints(activity, entry) {
@@ -446,7 +498,7 @@ export function summarizeActivityGroup(activity, entries) {
 export function summarizeActivityPoints(store, { statuses } = {}) {
     const entries = (store?.entries || []).filter(e => {
         if (!statuses) return true;
-        return statuses.includes(normalizeApStatus(e.status));
+        return statuses.includes(entryApStatus(e));
     });
 
     const byActivity = {};

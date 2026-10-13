@@ -1,5 +1,6 @@
 // Activity Point Management — student module
 import { escapeHtml } from '../utils/helpers.js';
+import { runTransaction } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import {
     AP_SEGMENTS,
     AP_LEVELS,
@@ -16,14 +17,40 @@ import {
     activityPointTotals,
     apStatusLabel,
     isApEditable,
-    normalizeApStatus,
+    isApRemovable,
+    entryApStatus,
+    activityPointsWritePayload,
     docsHint
-} from '../utils/activityPointsConfig.js?v=ap1';
+} from '../utils/activityPointsConfig.js?v=ap3';
 
 export function createActivityPointsModule(app) {
     return {
         ensureActivityPointsStore(data) {
             return ensureActivityPoints(data);
+        },
+
+        async mutateActivityPoints(mutator) {
+            const ref = await app.getUserDataRef();
+            if (!ref) return null;
+            let next = null;
+            await runTransaction(window.firebaseDb, async (transaction) => {
+                const snap = await transaction.get(ref);
+                const data = snap.exists() ? snap.data() : {};
+                const store = ensureActivityPoints({ activityPoints: data.activityPoints });
+                mutator(store);
+                const payload = activityPointsWritePayload(store);
+                store.entries = Object.values(payload.entries);
+                next = store;
+                if (!snap.exists()) {
+                    transaction.set(ref, { activityPoints: payload });
+                } else {
+                    transaction.update(ref, {
+                        'activityPoints.isLateralEntry': payload.isLateralEntry,
+                        'activityPoints.entries': payload.entries
+                    });
+                }
+            });
+            return next;
         },
 
         async loadActivityPoints() {
@@ -114,6 +141,7 @@ export function createActivityPointsModule(app) {
                                     </select>
                                 </div>
                             </div>
+                            <p class="form-hint">You can remove a submitted activity until admin approves it. Approved items stay on your record.</p>
                             ${list}
                         </section>
                     </div>
@@ -367,9 +395,9 @@ export function createActivityPointsModule(app) {
             );
             if (filter && filter !== 'all') {
                 if (filter === 'rejected') {
-                    entries = entries.filter(e => ['rejected', 'needs_revision'].includes(normalizeApStatus(e.status)));
+                    entries = entries.filter(e => ['rejected', 'needs_revision'].includes(entryApStatus(e)));
                 } else {
-                    entries = entries.filter(e => normalizeApStatus(e.status) === filter);
+                    entries = entries.filter(e => entryApStatus(e) === filter);
                 }
             }
             if (segmentFilter && segmentFilter !== 'all') {
@@ -383,13 +411,14 @@ export function createActivityPointsModule(app) {
 
         renderActivityPointEntry(entry) {
             const activity = getActivityById(entry.activityId);
-            const status = normalizeApStatus(entry.status);
+            const status = entryApStatus(entry);
             const unit = computeEntryPoints(activity, entry);
             const awarded = status === 'approved' && entry.awardedPoints != null && entry.awardedPoints !== ''
                 ? entry.awardedPoints
                 : unit;
             const seg = getSegmentById(activity?.segment);
             const canEdit = isApEditable(status);
+            const canRemove = isApRemovable(status);
             const meta = [];
             if (entry.level) meta.push(`Level ${entry.level}`);
             if (entry.prize && entry.prize !== 'participation') meta.push(AP_PRIZES.find(p => p.id === entry.prize)?.label || entry.prize);
@@ -415,17 +444,15 @@ export function createActivityPointsModule(app) {
                     ${entry.adminFeedback ? `<p class="seminar-topic-feedback"><i class="fas fa-comment"></i> <strong>Admin:</strong> ${escapeHtml(entry.adminFeedback)}</p>` : ''}
                     <div class="ap-entry-actions">
                         ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" onclick="app.editActivityPointEntry('${escapeHtml(entry.id)}')"><i class="fas fa-edit"></i> Edit &amp; resubmit</button>` : ''}
-                        ${status === 'draft' ? `<button type="button" class="btn btn-sm btn-danger" onclick="app.deleteActivityPointEntry('${escapeHtml(entry.id)}')"><i class="fas fa-trash"></i> Delete</button>` : ''}
+                        ${canRemove ? `<button type="button" class="btn btn-sm btn-danger" onclick="app.deleteActivityPointEntry('${escapeHtml(entry.id)}')"><i class="fas fa-trash"></i> ${status === 'draft' ? 'Delete' : 'Remove'}</button>` : ''}
                     </div>
                 </article>`;
         },
 
         async toggleActivityPointLateral(checked) {
-            const data = await app.getUserData();
-            if (!data) return;
-            const store = this.ensureActivityPointsStore(data);
-            store.isLateralEntry = Boolean(checked);
-            await app.saveUserData(data);
+            await this.mutateActivityPoints((store) => {
+                store.isLateralEntry = Boolean(checked);
+            });
             await this.loadActivityPoints();
         },
 
@@ -434,7 +461,7 @@ export function createActivityPointsModule(app) {
             if (!data) return;
             const store = this.ensureActivityPointsStore(data);
             const entry = (store.entries || []).find(e => e.id === id);
-            if (!entry || !isApEditable(entry.status)) {
+            if (!entry || !isApEditable(entryApStatus(entry))) {
                 alert('This activity cannot be edited now.');
                 return;
             }
@@ -455,21 +482,43 @@ export function createActivityPointsModule(app) {
         },
 
         async deleteActivityPointEntry(id) {
-            if (!confirm('Delete this draft activity?')) return;
             const data = await app.getUserData();
             if (!data) return;
-            const store = this.ensureActivityPointsStore(data);
-            const entry = store.entries.find(e => e.id === id);
-            if (!entry || normalizeApStatus(entry.status) !== 'draft') {
-                alert('Only drafts can be deleted.');
+            const preview = this.ensureActivityPointsStore(data);
+            const current = (preview.entries || []).find(e => e.id === id);
+            const status = current ? entryApStatus(current) : '';
+            if (!current || !isApRemovable(status)) {
+                alert('Approved activities cannot be removed.');
                 return;
             }
-            store.entries = store.entries.filter(e => e.id !== id);
-            await app.saveUserData(data);
+            const label = getActivityById(current.activityId)?.label || 'this activity';
+            const question = status === 'draft'
+                ? `Delete this draft (${label})?`
+                : status === 'submitted'
+                    ? `Remove "${label}" from admin verification? It will leave the pending list.`
+                    : `Remove "${label}" from your activity list?`;
+            if (!confirm(question)) return;
+            try {
+                await this.mutateActivityPoints((store) => {
+                    const entry = store.entries.find(e => e.id === id);
+                    if (!entry || !isApRemovable(entryApStatus(entry))) {
+                        throw new Error('Approved activities cannot be removed.');
+                    }
+                    store.entries = store.entries.filter(e => e.id !== id);
+                });
+            } catch (err) {
+                alert(err.message || 'Could not remove the activity.');
+                return;
+            }
+            if (app._apEditingId === id) {
+                app._apEditingId = null;
+                app._apFormSeeded = false;
+            }
             await this.loadActivityPoints();
         },
 
         async saveActivityPointEntry(submit) {
+            if (this._apSaving) return;
             const { activity, entry, points } = this.collectActivityPointForm();
             if (!activity) { alert('Choose an activity.'); return; }
             if (activity.needsLevel && !entry.level) { alert('Select the event level.'); return; }
@@ -506,45 +555,54 @@ export function createActivityPointsModule(app) {
                 }
             }
 
-            const data = await app.getUserData();
-            if (!data) return;
-            const store = this.ensureActivityPointsStore(data);
-            const editId = document.getElementById('ap-edit-id')?.value || app._apEditingId;
-            let existing = editId ? store.entries.find(e => e.id === editId) : null;
-            if (existing && !isApEditable(existing.status)) {
-                alert('This activity is already submitted or approved. Ask admin to open it for edit.');
-                return;
-            }
-
-            const now = new Date().toISOString();
-            const payload = {
-                ...(existing || {}),
-                ...entry,
-                id: existing?.id || newActivityPointId(),
-                activityId: activity.id,
-                computedPoints: points,
-                status: submit ? 'submitted' : 'draft',
-                adminFeedback: submit ? '' : (existing?.adminFeedback || ''),
-                awardedPoints: submit ? null : (existing?.awardedPoints ?? null),
-                updatedAt: now,
-                submittedAt: submit ? now : (existing?.submittedAt || null),
-                reviewedAt: submit ? null : existing?.reviewedAt || null
-            };
-
-            if (existing) {
-                const idx = store.entries.findIndex(e => e.id === existing.id);
-                store.entries[idx] = payload;
-            } else {
-                store.entries.push(payload);
-            }
-
-            await app.saveUserData(data);
+            const editing = Boolean(app._apFormSeeded);
+            const editId = editing
+                ? (document.getElementById('ap-edit-id')?.value || app._apEditingId || '').trim()
+                : '';
             app._apEditingId = null;
             app._apFormSeeded = false;
-            alert(submit
-                ? `Submitted for admin verification (${points} pts claimed).`
-                : 'Draft saved. Submit it when the proof is ready.');
-            await this.loadActivityPoints();
+            const hid = document.getElementById('ap-edit-id');
+            if (hid) hid.value = '';
+
+            this._apSaving = true;
+            try {
+                const store = await this.mutateActivityPoints((current) => {
+                    const existing = editId ? current.entries.find(e => e.id === editId) : null;
+                    if (existing && !isApEditable(entryApStatus(existing))) {
+                        throw new Error('This activity is already submitted or approved. Add a new activity instead of overwriting it.');
+                    }
+                    const now = new Date().toISOString();
+                    const payload = {
+                        ...(existing || {}),
+                        ...entry,
+                        id: existing?.id || newActivityPointId(),
+                        activityId: activity.id,
+                        computedPoints: points,
+                        status: submit ? 'submitted' : 'draft',
+                        adminFeedback: submit ? '' : (existing?.adminFeedback || ''),
+                        awardedPoints: submit ? null : (existing?.awardedPoints ?? null),
+                        updatedAt: now,
+                        submittedAt: submit ? now : (existing?.submittedAt || null),
+                        reviewedAt: submit ? null : existing?.reviewedAt || null
+                    };
+                    if (existing) {
+                        const idx = current.entries.findIndex(e => e.id === existing.id);
+                        current.entries[idx] = payload;
+                    } else {
+                        current.entries.push(payload);
+                    }
+                });
+                const count = store?.entries?.length || 0;
+                alert(submit
+                    ? `Submitted for admin verification (${points} pts claimed). You now have ${count} activit${count === 1 ? 'y' : 'ies'} on your list.`
+                    : `Draft saved. You now have ${count} activit${count === 1 ? 'y' : 'ies'} on your list.`);
+                await this.loadActivityPoints();
+            } catch (err) {
+                console.error(err);
+                alert(err?.message ? `Could not save: ${err.message}` : 'Could not save the activity. Please try again.');
+            } finally {
+                this._apSaving = false;
+            }
         }
     };
 }

@@ -1,7 +1,7 @@
 // Activity Point Management — admin module
 import { escapeHtml } from '../utils/helpers.js';
 import {
-    doc, getDoc, setDoc, collection, query, where, getDocs
+    doc, getDoc, collection, query, where, getDocs, runTransaction
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import {
     AP_SEGMENTS,
@@ -11,8 +11,9 @@ import {
     computeEntryPoints,
     activityPointTotals,
     apStatusLabel,
-    normalizeApStatus
-} from '../utils/activityPointsConfig.js?v=ap1';
+    entryApStatus,
+    activityPointsWritePayload
+} from '../utils/activityPointsConfig.js?v=ap3';
 
 export function createAdminActivityPointsModule(app) {
     return {
@@ -43,7 +44,7 @@ export function createAdminActivityPointsModule(app) {
                 });
             });
             try {
-                const rows = await this.fetchActivityPointStudents();
+                const rows = await this.fetchActivityPointStudents({ force: true });
                 const panel = document.getElementById('ap-admin-panel');
                 if (!panel) return;
                 if (tab === 'overview') panel.innerHTML = this.renderActivityPointsOverview(rows);
@@ -67,7 +68,7 @@ export function createAdminActivityPointsModule(app) {
                 const u = userDoc.data();
                 const dataSnap = await getDoc(doc(window.firebaseDb, 'userData', userDoc.id));
                 const userData = dataSnap.exists() ? dataSnap.data() : {};
-                const store = ensureActivityPoints({ activityPoints: userData.activityPoints });
+                const store = ensureActivityPoints(userData);
                 const totals = activityPointTotals(store);
                 return {
                     id: userDoc.id,
@@ -75,7 +76,8 @@ export function createAdminActivityPointsModule(app) {
                     ktuid: u.username || '',
                     store,
                     totals,
-                    pendingCount: (store.entries || []).filter(e => normalizeApStatus(e.status) === 'submitted').length
+                    pendingCount: (store.entries || []).filter(e => entryApStatus(e) === 'submitted').length,
+                    entryCount: (store.entries || []).length
                 };
             }));
             rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -177,15 +179,13 @@ export function createAdminActivityPointsModule(app) {
         },
 
         renderActivityPointsPending(rows) {
-            const items = [];
-            rows.forEach(r => {
-                (r.store.entries || []).forEach(e => {
-                    if (normalizeApStatus(e.status) === 'submitted') {
-                        items.push({ student: r, entry: e });
-                    }
-                });
-            });
-            items.sort((a, b) => String(a.entry.submittedAt || '').localeCompare(String(b.entry.submittedAt || '')));
+            const groups = rows.map(r => {
+                const pending = (r.store.entries || [])
+                    .filter(e => entryApStatus(e) === 'submitted')
+                    .sort((a, b) => String(a.submittedAt || a.updatedAt || '').localeCompare(String(b.submittedAt || b.updatedAt || '')));
+                return { student: r, pending };
+            }).filter(g => g.pending.length > 0);
+            const totalPending = groups.reduce((s, g) => s + g.pending.length, 0);
 
             return `
                 <div class="ap-toolbar">
@@ -194,26 +194,38 @@ export function createAdminActivityPointsModule(app) {
                         <i class="fas fa-sync"></i> Refresh
                     </button>
                 </div>
-                <p class="form-hint">${items.length} activit${items.length === 1 ? 'y' : 'ies'} waiting for verification. Approve uses the KTU table value unless you override.</p>
-                ${items.length ? items.map(({ student, entry }) => this.renderAdminPendingCard(student, entry)).join('') : '<p class="empty-state">Nothing pending. Nice — you are up to date.</p>'}`;
+                <p class="form-hint">${totalPending} activit${totalPending === 1 ? 'y' : 'ies'} from ${groups.length} student${groups.length === 1 ? '' : 's'} waiting for verification. Each submitted item is listed — Approve uses the KTU table value unless you override.</p>
+                ${groups.length ? groups.map(({ student, pending }) => `
+                    <section class="ap-review-group ap-admin-row"
+                        data-search="${escapeHtml(`${student.name} ${student.ktuid} ${pending.map(e => `${e.activityId} ${e.title || ''}`).join(' ')}`.toLowerCase())}"
+                        data-flags="pending">
+                        <header class="ap-review-group-head">
+                            <div>
+                                <strong>${escapeHtml(student.name)}</strong>
+                                <span class="form-hint" style="margin:0;">${escapeHtml(student.ktuid)} · approved ${student.totals.approved.total}/${student.totals.approved.required} · ${pending.length} pending · ${student.entryCount} total</span>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="app.openActivityPointStudent('${escapeHtml(student.id)}')">All of this student</button>
+                        </header>
+                        ${pending.map(entry => this.renderAdminPendingCard(student, entry, true)).join('')}
+                    </section>`).join('') : '<p class="empty-state">Nothing pending. Nice — you are up to date.</p>'}`;
         },
 
-        renderAdminPendingCard(student, entry) {
+        renderAdminPendingCard(student, entry, nested = false) {
             const activity = getActivityById(entry.activityId);
             const claimed = computeEntryPoints(activity, entry);
             const details = this.apEntryDetailLine(entry, activity);
             return `
-                <article class="ap-review-card ap-admin-row"
+                <article class="ap-review-card${nested ? '' : ' ap-admin-row'}"
                     data-search="${escapeHtml(`${student.name} ${student.ktuid} ${activity?.label || ''} ${entry.title || ''}`.toLowerCase())}"
                     data-flags="pending">
                     <header>
                         <div>
-                            <strong>${escapeHtml(student.name)}</strong>
-                            <span class="form-hint" style="margin:0;">${escapeHtml(student.ktuid)} · approved ${student.totals.approved.total}/${student.totals.approved.required}</span>
+                            <strong>${escapeHtml(activity?.label || entry.activityId)}</strong>
+                            ${entry.title ? `<div class="form-hint" style="margin:0;">${escapeHtml(entry.title)}</div>` : ''}
                         </div>
                         <span class="badge badge-submitted">Pending</span>
                     </header>
-                    <p><strong>${escapeHtml(activity?.label || entry.activityId)}</strong>${entry.title ? ` — ${escapeHtml(entry.title)}` : ''}</p>
+                    ${nested ? '' : `<p class="form-hint">${escapeHtml(student.name)} · ${escapeHtml(student.ktuid)}</p>`}
                     <p class="form-hint">${escapeHtml(details)}</p>
                     <p>Claimed <strong>${claimed}</strong> pts · Cap ${activity?.maxPoints ?? '—'}${activity?.winMax ? ` / win ${activity.winMax}` : ''}</p>
                     ${entry.certificateUrl ? `<p><a href="${escapeHtml(entry.certificateUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> Open certificate / proof</a></p>` : '<p class="form-hint">No proof link</p>'}
@@ -229,7 +241,7 @@ export function createAdminActivityPointsModule(app) {
                         <button type="button" class="btn btn-sm btn-secondary" onclick="app.adminDecideActivityPoint('${escapeHtml(student.id)}','${escapeHtml(entry.id)}','needs_revision')">
                             <i class="fas fa-undo"></i> Send back
                         </button>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="app.openActivityPointStudent('${escapeHtml(student.id)}')">All of this student</button>
+                        ${nested ? '' : `<button type="button" class="btn btn-sm btn-secondary" onclick="app.openActivityPointStudent('${escapeHtml(student.id)}')">All of this student</button>`}
                     </div>
                 </article>`;
         },
@@ -343,7 +355,7 @@ export function createAdminActivityPointsModule(app) {
 
         renderAdminStudentEntry(row, entry) {
             const activity = getActivityById(entry.activityId);
-            const status = normalizeApStatus(entry.status);
+            const status = entryApStatus(entry);
             const claimed = computeEntryPoints(activity, entry);
             const awarded = entry.awardedPoints != null && entry.awardedPoints !== '' ? entry.awardedPoints : claimed;
             const canReview = status === 'submitted' || status === 'approved';
@@ -431,11 +443,22 @@ export function createAdminActivityPointsModule(app) {
 
         async updateStudentActivityPoints(studentId, updater) {
             const ref = doc(window.firebaseDb, 'userData', studentId);
-            const snap = await getDoc(ref);
-            const data = snap.exists() ? snap.data() : {};
-            const store = ensureActivityPoints(data);
-            updater(store);
-            await setDoc(ref, { activityPoints: store }, { merge: true });
+            await runTransaction(window.firebaseDb, async (transaction) => {
+                const snap = await transaction.get(ref);
+                const data = snap.exists() ? snap.data() : {};
+                const store = ensureActivityPoints({ activityPoints: data.activityPoints });
+                updater(store);
+                const payload = activityPointsWritePayload(store);
+                store.entries = Object.values(payload.entries);
+                if (!snap.exists()) {
+                    transaction.set(ref, { activityPoints: payload });
+                } else {
+                    transaction.update(ref, {
+                        'activityPoints.isLateralEntry': payload.isLateralEntry,
+                        'activityPoints.entries': payload.entries
+                    });
+                }
+            });
             this.invalidateActivityPointCaches();
             await this.loadActivityPointsAdmin();
         },
@@ -497,9 +520,9 @@ export function createAdminActivityPointsModule(app) {
                     const act = getActivityById(e.activityId);
                     detail.push([
                         r.name, r.ktuid, act?.label || e.activityId, getSegmentById(act?.segment)?.label || '',
-                        e.title || '', apStatusLabel(e.status),
+                        e.title || '', apStatusLabel(entryApStatus(e)),
                         computeEntryPoints(act, e),
-                        e.status === 'approved' ? (e.awardedPoints ?? computeEntryPoints(act, e)) : '',
+                        entryApStatus(e) === 'approved' ? (e.awardedPoints ?? computeEntryPoints(act, e)) : '',
                         e.level || '', e.certificateUrl || '', e.adminFeedback || ''
                     ]);
                 });

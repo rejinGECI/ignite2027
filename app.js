@@ -54,8 +54,8 @@ import { createAdminForgeLabModule } from './js/admin/forgeLab.js';
 import { createSeminarModule } from './js/components/seminar.js?v=eval19';
 import { createAdminSeminarModule } from './js/admin/seminar.js?v=eval19';
 import { createGuideSeminarModule } from './js/guide/seminar.js?v=eval19';
-import { createActivityPointsModule } from './js/components/activityPoints.js?v=ap1';
-import { createAdminActivityPointsModule } from './js/admin/activityPoints.js?v=ap1';
+import { createActivityPointsModule } from './js/components/activityPoints.js?v=ap3';
+import { createAdminActivityPointsModule } from './js/admin/activityPoints.js?v=ap3';
 
 // Application State
 // Define app object first, then make it global
