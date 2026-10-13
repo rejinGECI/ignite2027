@@ -54,6 +54,8 @@ import { createAdminForgeLabModule } from './js/admin/forgeLab.js';
 import { createSeminarModule } from './js/components/seminar.js?v=eval19';
 import { createAdminSeminarModule } from './js/admin/seminar.js?v=eval19';
 import { createGuideSeminarModule } from './js/guide/seminar.js?v=eval19';
+import { createActivityPointsModule } from './js/components/activityPoints.js?v=ap1';
+import { createAdminActivityPointsModule } from './js/admin/activityPoints.js?v=ap1';
 
 // Application State
 // Define app object first, then make it global
@@ -272,6 +274,10 @@ const app = {
             if (adminSeminarNav) {
                 adminSeminarNav.style.display = 'block';
             }
+            const adminActivityPointsNav = document.getElementById('admin-activity-points-nav');
+            if (adminActivityPointsNav) {
+                adminActivityPointsNav.style.display = 'block';
+            }
             
             // Hide guide navigation
             const guideNav = document.getElementById('guide-dashboard-nav');
@@ -282,7 +288,7 @@ const app = {
             // Restore saved page or default to admin progress (home page)
             const savedPage = localStorage.getItem('currentPage');
             // Only use saved page if it's a valid admin page, otherwise default to progress
-            const validAdminPages = ['admin-progress', 'admin-dashboard', 'admin-forge-lab', 'admin-seminar', 'admin-miniproject', 'admin-miniproject-settings'];
+            const validAdminPages = ['admin-progress', 'admin-dashboard', 'admin-forge-lab', 'admin-seminar', 'admin-activity-points', 'admin-miniproject', 'admin-miniproject-settings'];
             const defaultPage = (savedPage && validAdminPages.includes(savedPage)) ? savedPage : 'admin-progress';
             
             // Make Progress nav active by default or saved page
@@ -326,6 +332,10 @@ const app = {
             const adminSeminarNav = document.getElementById('admin-seminar-nav');
             if (adminSeminarNav) {
                 adminSeminarNav.style.display = 'none';
+            }
+            const adminActivityPointsNavGuide = document.getElementById('admin-activity-points-nav');
+            if (adminActivityPointsNavGuide) {
+                adminActivityPointsNavGuide.style.display = 'none';
             }
             const guideSeminarNavHide = document.getElementById('guide-seminar-nav');
             if (guideSeminarNavHide) {
@@ -414,6 +424,10 @@ const app = {
             const adminSeminarNavStudent = document.getElementById('admin-seminar-nav');
             if (adminSeminarNavStudent) {
                 adminSeminarNavStudent.style.display = 'none';
+            }
+            const adminActivityPointsNavStudent = document.getElementById('admin-activity-points-nav');
+            if (adminActivityPointsNavStudent) {
+                adminActivityPointsNavStudent.style.display = 'none';
             }
             // Show all student navigation items
             document.querySelectorAll('.student-nav').forEach(nav => {
@@ -1081,6 +1095,10 @@ const app = {
                     await this.loadSeminarAdmin();
                 } else if (pageId === 'guide-seminar') {
                     await this.loadGuideSeminar();
+                } else if (pageId === 'activity-points') {
+                    await this.loadActivityPoints();
+                } else if (pageId === 'admin-activity-points') {
+                    await this.loadActivityPointsAdmin();
                 } else if (pageId === 'admin-miniproject-settings') {
                     await this.loadMiniProjectSettings();
                 } else if (pageId === 'admin-settings') {
@@ -41058,9 +41076,11 @@ const adminForgeLabModule = createAdminForgeLabModule(app);
 const seminarModule = createSeminarModule(app);
 const adminSeminarModule = createAdminSeminarModule(app);
 const guideSeminarModule = createGuideSeminarModule(app);
+const activityPointsModule = createActivityPointsModule(app);
+const adminActivityPointsModule = createAdminActivityPointsModule(app);
 
 // Merge module methods into app (module methods override existing ones)
-Object.assign(app, dreamsModule, activitiesModule, dashboardModule, calendarModule, habitsModule, feedbackModule, adminDashboardModule, adminProgressModule, adminSettingsModule, adminMiniProjectModule, guideDashboardModule, guideProjectPlanningModule, guideEvaluatorModule, forgeLabModule, adminForgeLabModule, seminarModule, adminSeminarModule, guideSeminarModule);
+Object.assign(app, dreamsModule, activitiesModule, dashboardModule, calendarModule, habitsModule, feedbackModule, adminDashboardModule, adminProgressModule, adminSettingsModule, adminMiniProjectModule, guideDashboardModule, guideProjectPlanningModule, guideEvaluatorModule, forgeLabModule, adminForgeLabModule, seminarModule, adminSeminarModule, guideSeminarModule, activityPointsModule, adminActivityPointsModule);
 
 // Add escapeHtml helper if not already present
 if (!app.escapeHtml) {

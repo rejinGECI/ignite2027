@@ -146,6 +146,7 @@
                 <li id="admin-progress-nav" style="display: none;"><a href="#" class="nav-link active" data-page="admin-progress"><i class="fas fa-chart-line"></i> Progress</a></li>
                 <li id="admin-forge-lab-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-forge-lab"><i class="fas fa-fire"></i> Forge Lab</a></li>
                 <li id="admin-seminar-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-seminar"><i class="fas fa-chalkboard-teacher"></i> Seminar</a></li>
+                <li id="admin-activity-points-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-activity-points"><i class="fas fa-medal"></i> Activity Points</a></li>
                 <li id="admin-dash-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-dashboard"><i class="fas fa-users"></i> Students</a></li>
                 <li id="admin-miniproject-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-miniproject"><i class="fas fa-project-diagram"></i> Mini Projects</a></li>
                 <li id="admin-miniproject-settings-nav" style="display: none;"><a href="#" class="nav-link" data-page="admin-miniproject-settings"><i class="fas fa-cog"></i> Mini Project Settings</a></li>
@@ -161,6 +162,7 @@
                 <li id="nav-habits" class="student-nav"><a href="#" class="nav-link" data-page="habits"><i class="fas fa-book"></i> Habits</a></li>
                 <li id="nav-forge-lab" class="student-nav"><a href="#" class="nav-link" data-page="forge-lab"><i class="fas fa-fire"></i> Forge Lab</a></li>
                 <li id="nav-seminar" class="student-nav"><a href="#" class="nav-link" data-page="seminar"><i class="fas fa-chalkboard-teacher"></i> Seminar</a></li>
+                <li id="nav-activity-points" class="student-nav"><a href="#" class="nav-link" data-page="activity-points"><i class="fas fa-medal"></i> Activity Points</a></li>
                 <li id="nav-feedback" class="student-nav"><a href="#" class="nav-link" data-page="feedback"><i class="fas fa-comments"></i> Feedback</a></li>
                 <li><a href="#" class="nav-link" onclick="app.logout()"><i class="fas fa-sign-out-alt"></i> Logout</a></li>
             </ul>
@@ -1348,6 +1350,24 @@ Bob Johnson,GHI789</pre>
                     <p class="subtitle">Review student topics, papers, PPT, and seminar report links — approve, reject, and lock the final selection</p>
                 </div>
                 <div id="guide-seminar-content"></div>
+            </div>
+
+            <!-- Student Activity Points -->
+            <div id="activity-points" class="page">
+                <div class="page-header">
+                    <h1><i class="fas fa-medal"></i> Activity Point Management</h1>
+                    <p class="subtitle">Log extra- and co-curricular work against KTU categories. Admin-approved points count toward 100 (75 for lateral entry).</p>
+                </div>
+                <div id="activity-points-content"></div>
+            </div>
+
+            <!-- Admin Activity Points -->
+            <div id="admin-activity-points" class="page">
+                <div class="page-header">
+                    <h1><i class="fas fa-medal"></i> Activity Point Management</h1>
+                    <p class="subtitle">Verify student submissions. Approved points follow KTU activity caps and are shown to the student immediately.</p>
+                </div>
+                <div id="activity-points-admin-content"></div>
             </div>
 
             <!-- Seminar evaluation modal -->
@@ -3257,7 +3277,7 @@ Bob Johnson,GHI789</pre>
 
     <!-- PptxGenJS for PPT generation - Load before app.js -->
     <script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs/dist/pptxgen.bundle.js"></script>
-    <script type="module" src="./app.js?v=eval19"></script>
+    <script type="module" src="./app.js?v=eval20"></script>
     <script>
         // Password visibility toggle function
         function togglePasswordVisibility() {
