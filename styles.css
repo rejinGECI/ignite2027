@@ -7288,6 +7288,7 @@ textarea:not(:placeholder-shown)::placeholder {
 .ap-approved-editor[hidden] { display: none; }
 .ap-approved-editor .form-label { margin: 0.2rem 0 0; font-weight: 600; font-size: 0.85rem; }
 .ap-edit-history { margin: 0.3rem 0; color: #92400e; }
+.ap-review-actions .ap-cat-select { flex: 1 1 18rem; max-width: 28rem; }
 .ap-entry-meta, .ap-entry-points { margin: 0.35rem 0; font-size: 0.9rem; }
 .ap-admin-split {
     display: grid;

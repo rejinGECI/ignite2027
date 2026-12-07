@@ -232,6 +232,7 @@ export function createAdminActivityPointsModule(app) {
                     ${entry.certificateUrl ? `<p><a href="${escapeHtml(entry.certificateUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> Open certificate / proof</a></p>` : '<p class="form-hint">No proof link</p>'}
                     ${entry.notes ? `<p class="form-hint">Student note: ${escapeHtml(entry.notes)}</p>` : ''}
                     <div class="ap-review-actions">
+                        ${this.renderApCategorySelect(entry)}
                         <input type="number" class="form-input" id="ap-award-${escapeHtml(entry.id)}" min="0" max="80" step="1" value="${claimed}" title="Awarded points" style="max-width:7rem;">
                         <button type="button" class="btn btn-sm btn-primary" onclick="app.adminDecideActivityPoint('${escapeHtml(student.id)}','${escapeHtml(entry.id)}','approved')">
                             <i class="fas fa-check"></i> Approve
@@ -375,7 +376,8 @@ export function createAdminActivityPointsModule(app) {
                     ${this.apEditHistoryLine(entry)}
                     ${status === 'approved' ? this.renderApprovedEntryEditor(row, entry, activity, awarded) : canReview ? `
                         <div class="ap-review-actions">
-                            <input type="number" class="form-input" id="ap-award-${escapeHtml(entry.id)}" min="0" max="80" step="1" value="${awarded}" style="max-width:7rem;">
+                            ${this.renderApCategorySelect(entry)}
+                            <input type="number" class="form-input" id="ap-award-${escapeHtml(entry.id)}" min="0" max="80" step="1" value="${awarded}" title="Awarded points" style="max-width:7rem;">
                             <button type="button" class="btn btn-sm btn-primary" onclick="app.adminDecideActivityPoint('${escapeHtml(row.id)}','${escapeHtml(entry.id)}','approved')">Approve</button>
                             <button type="button" class="btn btn-sm btn-danger" onclick="app.adminDecideActivityPoint('${escapeHtml(row.id)}','${escapeHtml(entry.id)}','rejected')">Reject</button>
                             <button type="button" class="btn btn-sm btn-secondary" onclick="app.adminDecideActivityPoint('${escapeHtml(row.id)}','${escapeHtml(entry.id)}','needs_revision')">Send back</button>
@@ -394,6 +396,10 @@ export function createAdminActivityPointsModule(app) {
                 : '');
         },
 
+        renderApCategorySelect(entry) {
+            return `<select class="form-input ap-cat-select" id="ap-cat-${escapeHtml(entry.id)}" title="Category (change it if the student chose the wrong one)">${this.apCategoryOptions(entry.activityId)}</select>`;
+        },
+
         apEditHistoryLine(entry) {
             const edits = Array.isArray(entry.adminEdits) ? entry.adminEdits : [];
             if (!edits.length) return '';
@@ -404,7 +410,7 @@ export function createAdminActivityPointsModule(app) {
             if (last.fromActivityId !== last.toActivityId) parts.push(`category ${from} → ${to}`);
             if (last.fromPoints !== last.toPoints) parts.push(`marks ${last.fromPoints} → ${last.toPoints}`);
             const when = last.at ? new Date(last.at).toLocaleString() : '';
-            return `<p class="form-hint ap-edit-history"><i class="fas fa-pen"></i> Edited after approval${edits.length > 1 ? ` (${edits.length} times)` : ''}: ${escapeHtml(parts.join(', ') || 'no change')}${last.by ? ` · ${escapeHtml(last.by)}` : ''}${when ? ` · ${escapeHtml(when)}` : ''}</p>`;
+            return `<p class="form-hint ap-edit-history"><i class="fas fa-pen"></i> Changed by admin${edits.length > 1 ? ` (${edits.length} times)` : ''}: ${escapeHtml(parts.join(', ') || 'no change')}${last.by ? ` · ${escapeHtml(last.by)}` : ''}${when ? ` · ${escapeHtml(when)}` : ''}</p>`;
         },
 
         renderApprovedEntryEditor(row, entry, activity, awarded) {
@@ -518,6 +524,7 @@ export function createAdminActivityPointsModule(app) {
         async adminDecideActivityPoint(studentId, entryId, decision) {
             const awardEl = document.getElementById(`ap-award-${entryId}`);
             let awarded = awardEl ? parseFloat(awardEl.value) : NaN;
+            const newActivityId = document.getElementById(`ap-cat-${entryId}`)?.value || '';
             if (decision === 'approved') {
                 if (!Number.isFinite(awarded) || awarded < 0) {
                     alert('Enter the points to award (0 or more).');
@@ -544,6 +551,21 @@ export function createAdminActivityPointsModule(app) {
                     const activity = getActivityById(entry.activityId);
                     const hardMax = Math.max(activity?.winMax || 0, activity?.maxPoints || 0, 80);
                     if (decision === 'approved') {
+                        if (newActivityId && newActivityId !== entry.activityId && getActivityById(newActivityId)) {
+                            const fromPoints = computeEntryPoints(activity, entry);
+                            const newActivity = getActivityById(newActivityId);
+                            const newMax = Math.max(newActivity.winMax || 0, newActivity.maxPoints || 0, 80);
+                            if (awarded > newMax) awarded = newMax;
+                            entry.adminEdits = [...(Array.isArray(entry.adminEdits) ? entry.adminEdits : []), {
+                                at: new Date().toISOString(),
+                                by: app.currentUser?.displayName || app.currentUser?.email || 'Admin',
+                                fromActivityId: entry.activityId,
+                                toActivityId: newActivityId,
+                                fromPoints,
+                                toPoints: awarded
+                            }];
+                            entry.activityId = newActivityId;
+                        }
                         if (awarded > hardMax) {
                             awarded = hardMax;
                         }
