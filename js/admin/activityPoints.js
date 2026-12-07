@@ -5,6 +5,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import {
     AP_SEGMENTS,
+    AP_ACTIVITIES,
     ensureActivityPoints,
     getActivityById,
     getSegmentById,
@@ -371,7 +372,8 @@ export function createAdminActivityPointsModule(app) {
                     <p>Claimed ${claimed} · Awarded/preview ${awarded}</p>
                     ${entry.certificateUrl ? `<p><a href="${escapeHtml(entry.certificateUrl)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt"></i> Proof</a></p>` : '<p class="form-hint">No proof link</p>'}
                     ${entry.adminFeedback ? `<p class="form-hint">Last comment: ${escapeHtml(entry.adminFeedback)}</p>` : ''}
-                    ${canReview || status === 'submitted' ? `
+                    ${this.apEditHistoryLine(entry)}
+                    ${status === 'approved' ? this.renderApprovedEntryEditor(row, entry, activity, awarded) : canReview ? `
                         <div class="ap-review-actions">
                             <input type="number" class="form-input" id="ap-award-${escapeHtml(entry.id)}" min="0" max="80" step="1" value="${awarded}" style="max-width:7rem;">
                             <button type="button" class="btn btn-sm btn-primary" onclick="app.adminDecideActivityPoint('${escapeHtml(row.id)}','${escapeHtml(entry.id)}','approved')">Approve</button>
@@ -379,6 +381,124 @@ export function createAdminActivityPointsModule(app) {
                             <button type="button" class="btn btn-sm btn-secondary" onclick="app.adminDecideActivityPoint('${escapeHtml(row.id)}','${escapeHtml(entry.id)}','needs_revision')">Send back</button>
                         </div>` : ''}
                 </article>`;
+        },
+
+        apCategoryOptions(selectedId) {
+            return AP_SEGMENTS.map(seg => {
+                const opts = AP_ACTIVITIES.filter(a => a.segment === seg.id).map(a =>
+                    `<option value="${escapeHtml(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${escapeHtml(a.label)} (max ${a.winMax || a.maxPoints || 0})</option>`
+                ).join('');
+                return `<optgroup label="${escapeHtml(seg.label)}">${opts}</optgroup>`;
+            }).join('') + (selectedId && !getActivityById(selectedId)
+                ? `<option value="${escapeHtml(selectedId)}" selected>${escapeHtml(selectedId)} (unknown)</option>`
+                : '');
+        },
+
+        apEditHistoryLine(entry) {
+            const edits = Array.isArray(entry.adminEdits) ? entry.adminEdits : [];
+            if (!edits.length) return '';
+            const last = edits[edits.length - 1];
+            const from = getActivityById(last.fromActivityId)?.label || last.fromActivityId;
+            const to = getActivityById(last.toActivityId)?.label || last.toActivityId;
+            const parts = [];
+            if (last.fromActivityId !== last.toActivityId) parts.push(`category ${from} → ${to}`);
+            if (last.fromPoints !== last.toPoints) parts.push(`marks ${last.fromPoints} → ${last.toPoints}`);
+            const when = last.at ? new Date(last.at).toLocaleString() : '';
+            return `<p class="form-hint ap-edit-history"><i class="fas fa-pen"></i> Edited after approval${edits.length > 1 ? ` (${edits.length} times)` : ''}: ${escapeHtml(parts.join(', ') || 'no change')}${last.by ? ` · ${escapeHtml(last.by)}` : ''}${when ? ` · ${escapeHtml(when)}` : ''}</p>`;
+        },
+
+        renderApprovedEntryEditor(row, entry, activity, awarded) {
+            const sid = escapeHtml(row.id);
+            const eid = escapeHtml(entry.id);
+            const max = activity ? (activity.winMax || activity.maxPoints || 80) : 80;
+            return `
+                <div class="ap-review-actions">
+                    <button type="button" class="btn btn-sm btn-primary" onclick="app.toggleApprovedActivityEditor('${eid}', true)">
+                        <i class="fas fa-pen"></i> Edit category / marks
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="app.adminDecideActivityPoint('${sid}','${eid}','rejected')">Reject</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="app.adminDecideActivityPoint('${sid}','${eid}','needs_revision')">Send back</button>
+                </div>
+                <div class="ap-approved-editor" id="ap-edit-${eid}" hidden>
+                    <label class="form-label" for="ap-edit-cat-${eid}">Category</label>
+                    <select class="form-input" id="ap-edit-cat-${eid}" onchange="app.onApprovedActivityCategoryChange('${eid}')">
+                        ${this.apCategoryOptions(entry.activityId)}
+                    </select>
+                    <label class="form-label" for="ap-edit-pts-${eid}">Marks awarded</label>
+                    <div class="ap-review-actions">
+                        <input type="number" class="form-input" id="ap-edit-pts-${eid}" min="0" max="80" step="1" value="${escapeHtml(String(awarded))}" style="max-width:7rem;">
+                        <span class="form-hint" id="ap-edit-max-${eid}" style="margin:0;">Max for this activity: ${max}</span>
+                    </div>
+                    <label class="form-label" for="ap-edit-note-${eid}">Note for the student (optional)</label>
+                    <input type="text" class="form-input" id="ap-edit-note-${eid}" placeholder="e.g. Moved to the correct category">
+                    <div class="ap-review-actions">
+                        <button type="button" class="btn btn-sm btn-primary" onclick="app.adminUpdateApprovedActivityPoint('${sid}','${eid}')">
+                            <i class="fas fa-save"></i> Save changes
+                        </button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="app.toggleApprovedActivityEditor('${eid}', false)">Cancel</button>
+                    </div>
+                </div>`;
+        },
+
+        toggleApprovedActivityEditor(entryId, open) {
+            const panel = document.getElementById(`ap-edit-${entryId}`);
+            if (panel) panel.hidden = !open;
+        },
+
+        onApprovedActivityCategoryChange(entryId) {
+            const select = document.getElementById(`ap-edit-cat-${entryId}`);
+            const hint = document.getElementById(`ap-edit-max-${entryId}`);
+            const activity = getActivityById(select?.value);
+            if (hint) hint.textContent = `Max for this activity: ${activity ? (activity.winMax || activity.maxPoints || 80) : 80}`;
+        },
+
+        async adminUpdateApprovedActivityPoint(studentId, entryId) {
+            if (!app.isAdmin) return;
+            const newActivityId = document.getElementById(`ap-edit-cat-${entryId}`)?.value;
+            const points = parseFloat(document.getElementById(`ap-edit-pts-${entryId}`)?.value);
+            const note = (document.getElementById(`ap-edit-note-${entryId}`)?.value || '').trim();
+            const newActivity = getActivityById(newActivityId);
+            if (!newActivity) {
+                alert('Choose a category.');
+                return;
+            }
+            if (!Number.isFinite(points) || points < 0) {
+                alert('Enter the marks to award (0 or more).');
+                return;
+            }
+            const hardMax = Math.max(newActivity.winMax || 0, newActivity.maxPoints || 0, 80);
+            if (points > hardMax) {
+                alert(`Marks cannot be more than ${hardMax} for this activity.`);
+                return;
+            }
+            try {
+                await this.updateStudentActivityPoints(studentId, store => {
+                    const entry = (store.entries || []).find(e => e.id === entryId);
+                    if (!entry) throw new Error('Activity not found');
+                    if (entryApStatus(entry) !== 'approved') throw new Error('Only approved activities can be edited here.');
+                    const fromPoints = entry.awardedPoints != null && entry.awardedPoints !== ''
+                        ? parseFloat(entry.awardedPoints)
+                        : computeEntryPoints(getActivityById(entry.activityId), entry);
+                    if (entry.activityId === newActivityId && fromPoints === points && !note) {
+                        throw new Error('Nothing changed.');
+                    }
+                    const at = new Date().toISOString();
+                    entry.adminEdits = [...(Array.isArray(entry.adminEdits) ? entry.adminEdits : []), {
+                        at,
+                        by: app.currentUser?.displayName || app.currentUser?.email || 'Admin',
+                        fromActivityId: entry.activityId,
+                        toActivityId: newActivityId,
+                        fromPoints,
+                        toPoints: points
+                    }];
+                    entry.activityId = newActivityId;
+                    entry.awardedPoints = points;
+                    if (note) entry.adminFeedback = note;
+                    entry.reviewedAt = at;
+                });
+            } catch (err) {
+                alert(err.message || 'Could not save the changes.');
+            }
         },
 
         async openActivityPointStudent(studentId) {
